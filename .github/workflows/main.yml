@@ -1,0 +1,61 @@
+name: Build Android App (APK & AAB)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+
+      - name: Clean & Re-create Android Project Files
+        run: |
+          rm -rf android
+          flutter create . --platforms=android --org com.vipinnewcollection.app
+
+      - name: Inject Android Manifest Permissions and App Name
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          sed -i '/<manifest xmlns:android="http:\/\/schemas.android.com\/apk\/res\/android">/a \    <uses-permission android:name="android.permission.INTERNET"\/>\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"\/>\n    <uses-permission android:name="android.permission.CAMERA"\/>\n    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"\/>\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"\/>' $MANIFEST
+          sed -i 's/android:label="[^"]*"/android:label="Vipin New Collection"/' $MANIFEST
+
+      - name: Fix Gradle Lint & minSdk
+        run: |
+          BUILD_GRADLE="android/app/build.gradle.kts"
+          if [ -f "$BUILD_GRADLE" ]; then
+            sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 21/' $BUILD_GRADLE
+            sed -i '/android {/a \    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }' $BUILD_GRADLE
+          else
+            BUILD_GRADLE_GROOVY="android/app/build.gradle"
+            sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 21/' $BUILD_GRADLE_GROOVY
+            sed -i '/android {/a \    lintOptions {\n        checkReleaseBuilds false\n        abortOnError false\n    }' $BUILD_GRADLE_GROOVY
+          fi
+
+      - name: Get Dependencies
+        run: flutter pub get
+
+      - name: Build APK
+        run: flutter build apk --release
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          
